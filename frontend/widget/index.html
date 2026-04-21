@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iad AI — Asistente Digital</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { background: var(--bg); }
+    .page-bg { display: block; }
+  </style>
+</head>
+<body>
+  <div class="page-bg"></div>
+
+  <div class="page-content">
+    <div class="chat-container" id="chat-container">
+
+      <!-- Header -->
+      <div class="chat-header">
+        <div class="chat-header-avatar">
+          <!-- AI spark icon -->
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2L9.5 9.5 2 12l7.5 2.5L12 22l2.5-7.5L22 12l-7.5-2.5L12 2z"/>
+          </svg>
+        </div>
+        <div class="chat-header-info">
+          <div class="chat-header-name">iad AI · Asistente Digital</div>
+          <div class="chat-header-status">
+            <div class="status-dot"></div>
+            <span class="status-text">En línea 24/7</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Messages -->
+      <div class="chat-messages" id="chat-messages"></div>
+
+      <!-- Input -->
+      <div class="chat-input-area">
+        <div class="chat-input-row">
+          <textarea
+            id="chat-input"
+            class="chat-input"
+            placeholder="Escribí tu mensaje..."
+            rows="1"
+            autofocus
+          ></textarea>
+          <button class="send-btn" id="send-btn" disabled>
+            <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+              <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+            </svg>
+          </button>
+        </div>
+        <div class="chat-footer-text">iad AI — sistema operativo digital para negocios locales</div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // ── SVG icons ────────────────────────────────────────────────────────────
+    const BOT_AVATAR_SVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 2L9.5 9.5 2 12l7.5 2.5L12 22l2.5-7.5L22 12l-7.5-2.5L12 2z"/></svg>`;
+    const USER_AVATAR_SVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>`;
+
+    // ── Config ───────────────────────────────────────────────────────────────
+    const API_BASE = window.location.origin;
+    const WELCOME_MSG = "¡Hola! 👋 Soy el asistente de **iad AI**.\n\nAyudamos a negocios locales a digitalizarse: web profesional, turnos automáticos, CRM y marketing con IA, todo en 48 horas.\n\n¿De qué tipo de negocio me estás escribiendo?";
+
+    // ── State ────────────────────────────────────────────────────────────────
+    let sessionId = localStorage.getItem("iad_session") || generateUUID();
+    let isTyping = false;
+    let leadCaptured = false;
+    let pendingLeadCapture = false;
+
+    localStorage.setItem("iad_session", sessionId);
+
+    // ── DOM refs ─────────────────────────────────────────────────────────────
+    const messagesEl = document.getElementById("chat-messages");
+    const inputEl    = document.getElementById("chat-input");
+    const sendBtn    = document.getElementById("send-btn");
+
+    // ── Init ─────────────────────────────────────────────────────────────────
+    window.addEventListener("DOMContentLoaded", () => {
+      showBotMessage(WELCOME_MSG);
+      inputEl.addEventListener("input", onInputChange);
+      inputEl.addEventListener("keydown", onKeyDown);
+      sendBtn.addEventListener("click", sendMessage);
+    });
+
+    // ── Input handlers ───────────────────────────────────────────────────────
+    function onInputChange() {
+      autoResize(inputEl);
+      sendBtn.disabled = inputEl.value.trim() === "";
+    }
+
+    function onKeyDown(e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        if (!sendBtn.disabled) sendMessage();
+      }
+    }
+
+    function autoResize(el) {
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 100) + "px";
+    }
+
+    // ── Send message ─────────────────────────────────────────────────────────
+    async function sendMessage() {
+      const text = inputEl.value.trim();
+      if (!text || isTyping) return;
+
+      showUserMessage(text);
+      inputEl.value = "";
+      inputEl.style.height = "auto";
+      sendBtn.disabled = true;
+      isTyping = true;
+
+      showTypingIndicator();
+
+      try {
+        const res = await fetch(`${API_BASE}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, session_id: sessionId, channel: "web" }),
+        });
+
+        if (!res.ok) throw new Error("Server error");
+        const data = await res.json();
+
+        removeTypingIndicator();
+        showBotMessage(data.response);
+
+        if (data.lead_detected && !leadCaptured && !pendingLeadCapture) {
+          pendingLeadCapture = true;
+          setTimeout(() => showLeadCaptureCard(), 800);
+        }
+      } catch (err) {
+        removeTypingIndicator();
+        showBotMessage("Ups, hubo un problema de conexión. Por favor intentá de nuevo en un momento.");
+        console.error(err);
+      } finally {
+        isTyping = false;
+      }
+    }
+
+    // ── Render helpers ───────────────────────────────────────────────────────
+    function showUserMessage(text) {
+      const el = createMessageEl("user", escapeHtml(text));
+      messagesEl.appendChild(el);
+      scrollToBottom();
+    }
+
+    function showBotMessage(text) {
+      const el = createMessageEl("bot", formatMarkdown(text));
+      messagesEl.appendChild(el);
+      scrollToBottom();
+    }
+
+    function createMessageEl(role, htmlContent) {
+      const wrapper = document.createElement("div");
+      wrapper.className = `message ${role}`;
+
+      const avatar = document.createElement("div");
+      avatar.className = "message-avatar";
+      avatar.innerHTML = role === "bot" ? BOT_AVATAR_SVG : USER_AVATAR_SVG;
+
+      const bubble = document.createElement("div");
+      bubble.className = "message-bubble";
+      bubble.innerHTML = htmlContent;
+
+      wrapper.appendChild(avatar);
+      wrapper.appendChild(bubble);
+      return wrapper;
+    }
+
+    function showTypingIndicator() {
+      const el = document.createElement("div");
+      el.className = "message bot typing-indicator";
+      el.id = "typing-indicator";
+
+      const avatar = document.createElement("div");
+      avatar.className = "message-avatar";
+      avatar.innerHTML = BOT_AVATAR_SVG;
+
+      const dots = document.createElement("div");
+      dots.className = "typing-dots";
+      dots.innerHTML = "<span></span><span></span><span></span>";
+
+      el.appendChild(avatar);
+      el.appendChild(dots);
+      messagesEl.appendChild(el);
+      scrollToBottom();
+    }
+
+    function removeTypingIndicator() {
+      document.getElementById("typing-indicator")?.remove();
+    }
+
+    // ── Lead capture form ────────────────────────────────────────────────────
+    function showLeadCaptureCard() {
+      if (leadCaptured) return;
+
+      const card = document.createElement("div");
+      card.className = "lead-card";
+      card.id = "lead-card";
+      card.innerHTML = `
+        <div class="lead-card-title">✦ Coordiná tu demo gratuita de 15 minutos</div>
+        <input class="lead-input" id="lead-name"  placeholder="Tu nombre" type="text" />
+        <input class="lead-input" id="lead-email" placeholder="Tu email" type="email" />
+        <input class="lead-input" id="lead-phone" placeholder="Tu WhatsApp o teléfono" type="tel" />
+        <input class="lead-input" id="lead-rubro" placeholder="Tipo de negocio (ej: barbería, veterinaria...)" type="text" />
+        <button class="lead-submit-btn" id="lead-submit-btn">Quiero mi demo gratuita →</button>
+      `;
+
+      messagesEl.appendChild(card);
+      scrollToBottom();
+
+      document.getElementById("lead-submit-btn").addEventListener("click", submitLead);
+    }
+
+    async function submitLead() {
+      const name  = document.getElementById("lead-name")?.value.trim()  || "";
+      const email = document.getElementById("lead-email")?.value.trim() || "";
+      const phone = document.getElementById("lead-phone")?.value.trim() || "";
+      const rubro = document.getElementById("lead-rubro")?.value.trim() || "";
+
+      if (!name && !email && !phone) {
+        alert("Por favor completá al menos tu nombre y un contacto.");
+        return;
+      }
+
+      const msg = `Mi nombre es ${name}. Mi email es ${email}. Mi teléfono es ${phone}. Mi negocio es: ${rubro}.`;
+
+      document.getElementById("lead-card")?.remove();
+      leadCaptured = true;
+      pendingLeadCapture = false;
+
+      showUserMessage(`Datos enviados: ${name}${email ? " · " + email : ""}${phone ? " · " + phone : ""}`);
+      isTyping = true;
+      showTypingIndicator();
+
+      try {
+        const res = await fetch(`${API_BASE}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: msg, session_id: sessionId, channel: "web" }),
+        });
+        const data = await res.json();
+        removeTypingIndicator();
+        showBotMessage(data.response);
+      } catch {
+        removeTypingIndicator();
+        showBotMessage("¡Listo! Recibimos tus datos. El equipo de iad AI te va a contactar en las próximas horas. ¡Gracias! 🙌");
+      } finally {
+        isTyping = false;
+      }
+    }
+
+    // ── Utils ────────────────────────────────────────────────────────────────
+    function scrollToBottom() {
+      requestAnimationFrame(() => {
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      });
+    }
+
+    function escapeHtml(text) {
+      return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatMarkdown(text) {
+      return escapeHtml(text)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*(.+?)\*/g, "<em>$1</em>")
+        .replace(/\n\n/g, "</p><p>")
+        .replace(/\n/g, "<br>")
+        .replace(/^/, "<p>")
+        .replace(/$/, "</p>")
+        .replace(/<p><\/p>/g, "");
+    }
+
+    function generateUUID() {
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+        const r = Math.random() * 16 | 0;
+        return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
+      });
+    }
+  </script>
+</body>
+</html>
